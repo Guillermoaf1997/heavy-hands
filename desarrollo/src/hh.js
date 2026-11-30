@@ -19,7 +19,7 @@ var L10N_OBS=new MutationObserver(function(ms){if(!S.state)return;ms.forEach(fun
 L10N_OBS.observe(document.body,{childList:true,subtree:true,characterData:true});
 
 /* Tema */
-function applyTheme(){var t=(S.state&&cfg().theme)||'dark';if(t==='auto')t=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#F3EEE4':'#0D0D0D');}
+function applyTheme(){var t=(S.state&&cfg().theme)||'dark';if(t==='auto')t=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#F3EEE4':'#0D0D0D');nativeBars(t);}
 try{matchMedia('(prefers-color-scheme: light)').addEventListener('change',function(){if(S.state&&cfg().theme==='auto')applyTheme();});}catch(e){}
 
 /* Material: la sesión se adapta a lo que tienes */
@@ -123,3 +123,20 @@ function obFinish(first){var ok=$('ob-ok');if(!ok||!ok.checked){var m=$('ob-msg'
   S.state.plan={id:recommendedProg(),done:0,startedAt:Date.now()};
   saveState();OB=null;S.ui.tab='hoy';route();
   if(first)startSession(firstRound());else if(!isPro())openPaywall('Prueba el entrenador completo');}
+
+/* ====== App de Android (Capacitor): voz nativa, pantalla encendida, barras del sistema y botón atrás ====== */
+var NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()&&window.Capacitor.registerPlugin);
+var NP={};
+function nplug(n){if(!NATIVE)return null;try{return NP[n]||(NP[n]=window.Capacitor.registerPlugin(n));}catch(e){return null;}}
+function nsafe(p){try{if(p&&p.catch)p.catch(function(){});}catch(e){}}
+function nativeSay(text,urgent){var t=nplug('TextToSpeech');if(!t)return false;
+  nsafe(t.speak({text:text,lang:region()==='latam'?'es-US':'es-ES',rate:cfg().vrate||1.05,pitch:1,volume:1,queueStrategy:urgent?0:1}));return true;}
+function nativeStopVoice(){var t=nplug('TextToSpeech');if(t)nsafe(t.stop());}
+function nativeAwake(on){var k=nplug('KeepAwake');if(!k)return false;nsafe(on?k.keepAwake():k.allowSleep());return true;}
+function nativeBars(theme){var b=window.capacitorExports&&window.capacitorExports.SystemBars;if(NATIVE&&b)nsafe(b.setStyle({style:theme==='light'?'LIGHT':'DARK'}));}
+if(NATIVE){var APP=nplug('App');if(APP)nsafe(APP.addListener('backButton',function(){
+  if(P){if(!P.paused)playerAction('pause');return;}
+  if($('modal').innerHTML){if(OB)return;closeSheet();return;}
+  if(OB){if(OB.i>0){OB.i--;renderOb();}return;}
+  if(S.ui.tab!=='hoy'){S.ui.tab='hoy';route();return;}
+  nsafe(APP.exitApp());}));}

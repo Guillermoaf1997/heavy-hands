@@ -1,0 +1,72 @@
+# Heavy Hands · compila la app de Android en GitHub cada vez que cambia algo en movil/
+# Sin secretos: deja un APK de prueba (debug) para instalar a mano.
+# Con los secretos HH_KEYSTORE_BASE64 y HH_KEYSTORE_PASSWORD: además el .aab firmado para Google Play.
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ['movil/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_CODE: ${{ github.run_number }}
+      HH_KEYSTORE_BASE64: ${{ secrets.HH_KEYSTORE_BASE64 }}
+      HH_KEYSTORE_PASSWORD: ${{ secrets.HH_KEYSTORE_PASSWORD }}
+    defaults:
+      run:
+        working-directory: movil
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: movil/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Instalar Capacitor y copiar la app
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Preparar la clave de firma
+        if: env.HH_KEYSTORE_BASE64 != ''
+        run: |
+          echo "$HH_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "HH_KEYSTORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+
+      - name: Compilar APK de prueba
+        working-directory: movil/android
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Compilar para Google Play (firmado)
+        if: env.HH_KEYSTORE_BASE64 != ''
+        working-directory: movil/android
+        run: ./gradlew --no-daemon bundleRelease assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: heavy-hands-apk-prueba-${{ github.run_number }}
+          path: movil/android/app/build/outputs/apk/debug/*.apk
+
+      - uses: actions/upload-artifact@v4
+        if: env.HH_KEYSTORE_BASE64 != ''
+        with:
+          name: heavy-hands-google-play-${{ github.run_number }}
+          path: |
+            movil/android/app/build/outputs/bundle/release/*.aab
+            movil/android/app/build/outputs/apk/release/*.apk

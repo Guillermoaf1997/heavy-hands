@@ -640,13 +640,15 @@ var VOICE=null,VOICE_LA=null;
 function pickVoice(){try{var vs=speechSynthesis.getVoices()||[];VOICE=vs.filter(function(v){return /^es[-_]ES/i.test(v.lang);})[0]||vs.filter(function(v){return /^es/i.test(v.lang);})[0]||null;VOICE_LA=vs.filter(function(v){return /^es[-_](MX|US|419|AR|CO|CL|PE)/i.test(v.lang);})[0]||null;}catch(e){}}
 if('speechSynthesis' in window){pickVoice();try{speechSynthesis.onvoiceschanged=pickVoice;}catch(e){}}
 function say(text,urgent){
-  if(!cfg().voice||!('speechSynthesis' in window)||!text)return;
+  if(!cfg().voice||!text)return;
+  if(NATIVE&&nativeSay(L10N(text),urgent))return;
+  if(!('speechSynthesis' in window))return;
   try{if(urgent||speechSynthesis.speaking)speechSynthesis.cancel();text=L10N(text);var u=new SpeechSynthesisUtterance(text);u.lang=region()==='latam'&&VOICE_LA?'es-MX':'es-ES';if(region()==='latam'&&VOICE_LA)u.voice=VOICE_LA;else if(VOICE)u.voice=VOICE;u.rate=cfg().vrate||1.05;u.pitch=1;u.volume=1;speechSynthesis.speak(u);}catch(e){}
 }
 function unlockAudio(){ac();try{if('speechSynthesis' in window){var u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.speak(u);}}catch(e){}}
 var wake=null;
-function takeWake(){try{if(navigator.wakeLock&&!wake)navigator.wakeLock.request('screen').then(function(w){wake=w;w.addEventListener('release',function(){wake=null;});}).catch(function(){});}catch(e){}}
-function dropWake(){try{if(wake)wake.release();}catch(e){}wake=null;}
+function takeWake(){if(NATIVE&&nativeAwake(true))return;try{if(navigator.wakeLock&&!wake)navigator.wakeLock.request('screen').then(function(w){wake=w;w.addEventListener('release',function(){wake=null;});}).catch(function(){});}catch(e){}}
+function dropWake(){if(NATIVE&&nativeAwake(false))return;try{if(wake)wake.release();}catch(e){}wake=null;}
 
 /* ====== Sesiones: bloques → segmentos ====== */
 var KIND={comba:'Comba',sombra:'Sombra',saco:'Saco',pera:'Pera',hombros:'Hombros',tarea:'Ejercicios',test:'Test',intervalo:'Intervalos',sprint:'Sprints',otro:'Otro'};
@@ -1184,7 +1186,7 @@ function renderPlayer(){
 }
 function playerAction(a){
   if(!P)return;
-  if(a==='pause'){if(P.paused){P.segStart+=Date.now()-P.pausedAt;P.paused=false;}else{P.paused=true;P.pausedAt=Date.now();try{speechSynthesis.cancel();}catch(e){}}renderPlayer();}
+  if(a==='pause'){if(P.paused){P.segStart+=Date.now()-P.pausedAt;P.paused=false;}else{P.paused=true;P.pausedAt=Date.now();if(NATIVE)nativeStopVoice();try{speechSynthesis.cancel();}catch(e){}}renderPlayer();}
   else if(a==='skip'||a==='done')nextSeg();
   else if(a==='end'){var m=$('player');if(m.querySelector('[data-pl="end-yes"]')){return;}
     m.querySelector('.pl-btns').innerHTML='<p class="wide" style="text-align:center">¿Terminar ya? Se guarda lo que has hecho.</p><button class="btn primary" data-pl="end-yes">Sí, terminar</button><button class="btn" data-pl="end-no">Seguir</button>';}
@@ -1192,7 +1194,7 @@ function playerAction(a){
   else if(a==='end-no')renderPlayer();
 }
 function finishSession(early){
-  if(!P)return;clearInterval(P.timer);dropWake();try{speechSynthesis.cancel();}catch(e){}
+  if(!P)return;clearInterval(P.timer);dropWake();if(NATIVE)nativeStopVoice();try{speechSynthesis.cancel();}catch(e){}
   if(!early){bell(3);setTimeout(function(){say('¡Sesión terminada! Buen trabajo.');},1400);}
   var mins=Math.max(1,Math.round((Date.now()-P.startedAt)/60000));
   P.result={rounds:P.doneRounds,mins:mins,early:early};
@@ -1381,7 +1383,7 @@ var L10N_OBS=new MutationObserver(function(ms){if(!S.state)return;ms.forEach(fun
 L10N_OBS.observe(document.body,{childList:true,subtree:true,characterData:true});
 
 /* Tema */
-function applyTheme(){var t=(S.state&&cfg().theme)||'dark';if(t==='auto')t=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#F3EEE4':'#0D0D0D');}
+function applyTheme(){var t=(S.state&&cfg().theme)||'dark';if(t==='auto')t=window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';document.documentElement.setAttribute('data-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#F3EEE4':'#0D0D0D');nativeBars(t);}
 try{matchMedia('(prefers-color-scheme: light)').addEventListener('change',function(){if(S.state&&cfg().theme==='auto')applyTheme();});}catch(e){}
 
 /* Material: la sesión se adapta a lo que tienes */
@@ -1485,6 +1487,23 @@ function obFinish(first){var ok=$('ob-ok');if(!ok||!ok.checked){var m=$('ob-msg'
   S.state.plan={id:recommendedProg(),done:0,startedAt:Date.now()};
   saveState();OB=null;S.ui.tab='hoy';route();
   if(first)startSession(firstRound());else if(!isPro())openPaywall('Prueba el entrenador completo');}
+
+/* ====== App de Android (Capacitor): voz nativa, pantalla encendida, barras del sistema y botón atrás ====== */
+var NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform()&&window.Capacitor.registerPlugin);
+var NP={};
+function nplug(n){if(!NATIVE)return null;try{return NP[n]||(NP[n]=window.Capacitor.registerPlugin(n));}catch(e){return null;}}
+function nsafe(p){try{if(p&&p.catch)p.catch(function(){});}catch(e){}}
+function nativeSay(text,urgent){var t=nplug('TextToSpeech');if(!t)return false;
+  nsafe(t.speak({text:text,lang:region()==='latam'?'es-US':'es-ES',rate:cfg().vrate||1.05,pitch:1,volume:1,queueStrategy:urgent?0:1}));return true;}
+function nativeStopVoice(){var t=nplug('TextToSpeech');if(t)nsafe(t.stop());}
+function nativeAwake(on){var k=nplug('KeepAwake');if(!k)return false;nsafe(on?k.keepAwake():k.allowSleep());return true;}
+function nativeBars(theme){var b=window.capacitorExports&&window.capacitorExports.SystemBars;if(NATIVE&&b)nsafe(b.setStyle({style:theme==='light'?'LIGHT':'DARK'}));}
+if(NATIVE){var APP=nplug('App');if(APP)nsafe(APP.addListener('backButton',function(){
+  if(P){if(!P.paused)playerAction('pause');return;}
+  if($('modal').innerHTML){if(OB)return;closeSheet();return;}
+  if(OB){if(OB.i>0){OB.i--;renderOb();}return;}
+  if(S.ui.tab!=='hoy'){S.ui.tab='hoy';route();return;}
+  nsafe(APP.exitApp());}));}
 
 /* ====== Arranque ====== */
 function boot(){

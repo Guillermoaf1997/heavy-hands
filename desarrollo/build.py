@@ -71,3 +71,13 @@ self.addEventListener('fetch',function(e){{
 """)
 open(OUT + '/.nojekyll', 'w').write('')
 print('ok', ver, len(one) // 1024, 'KB (un archivo)', len(site) // 1024, 'KB (app)')
+
+# 3) App de Android: los mismos archivos sin service worker, con el puente de Capacitor
+WWW = '/home/claude/heavy-hands/movil/www'
+shutil.rmtree(WWW, ignore_errors=True); os.makedirs(WWW)
+shutil.copytree(OUT + '/fonts', WWW + '/fonts'); shutil.copytree(OUT + '/icons', WWW + '/icons')
+shutil.copy('/home/claude/heavy-hands/movil/node_modules/@capacitor/core/dist/capacitor.js', WWW + '/capacitor.js')
+app = s.replace('<style>', head.replace('<link rel="manifest" href="manifest.json">\n', '') + '<style>', 1)
+app = app.replace('<script>', '<script src="capacitor.js"></script>\n<script>', 1)
+open(WWW + '/index.html', 'w', encoding='utf-8').write(app)
+print('www ok')
