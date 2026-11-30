@@ -34,8 +34,7 @@ jobs:
           java-version: 21
           cache: gradle
 
-      - uses: android-actions/setup-android@v3
-
+      # El Android SDK ya viene instalado en ubuntu-latest (ANDROID_HOME)
       - name: Instalar Capacitor y copiar la app
         run: |
           npm ci
